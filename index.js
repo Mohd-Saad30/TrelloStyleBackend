@@ -9,13 +9,21 @@ dotenv.config({ path: envPath });
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
+const CLIENT_ORIGINS = [
+  ...((process.env.CLIENT_ORIGIN || "").split(",")),
+  "http://localhost:5173",
+  "https://trello-style-amber.vercel.app",
+]
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 
-
-app.use(cors({
-  origin: process.env.CLIENT_ORIGIN,
-  allowedHeaders: ["Content-Type", "Authorization", "Access-Control-Allow-Origin"],
-  methods: ["GET", "POST", "OPTIONS"],
-}))
+app.use(
+  cors({
+    origin: CLIENT_ORIGINS,
+    allowedHeaders: ["Content-Type", "Authorization"],
+    methods: ["GET", "POST", "OPTIONS"],
+  }),
+);
 
 app.use(express.json({ limit: "256kb" }));
 
