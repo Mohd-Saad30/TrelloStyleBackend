@@ -45,6 +45,9 @@ function summaryRateLimit(req, res, next) {
   rateWindow.set(ip, recent);
   return next();
 }
+app.get("/",(_req,res)=>{
+  res.send("Welcome to my  world")
+})
 
 app.get("/api/health", (_req, res) => {
   const provider = process.env.GEMINI_API_KEY?.trim()
