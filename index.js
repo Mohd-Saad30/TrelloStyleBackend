@@ -4,7 +4,7 @@ import express from "express";
 import { generateBoardSummary } from "./src/services/boardSummaryService.js";
 
 const envPath = fileURLToPath(new URL("./.env", import.meta.url));
-dotenv.config({ path: envPath, override: true });
+dotenv.config({ path: envPath });
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
