@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import cors from "cors";
 import express from "express";
 import { generateBoardSummary } from "./src/services/boardSummaryService.js";
 
