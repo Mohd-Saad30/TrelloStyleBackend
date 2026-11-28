@@ -1,0 +1,90 @@
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+import express from "express";
+import { generateBoardSummary } from "./src/services/boardSummaryService.js";
+
+const envPath = fileURLToPath(new URL("./.env", import.meta.url));
+dotenv.config({ path: envPath, override: true });
+
+const app = express();
+const PORT = Number(process.env.PORT) || 5000;
+const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+
+app.use(express.json({ limit: "256kb" }));
+
+// Allow Vite frontend in dev or configured origin
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (
+    origin &&
+    (origin === CLIENT_ORIGIN ||
+      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
+  ) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  }
+  if (req.method === "OPTIONS") {
+    return res.sendStatus(204);
+  }
+  return next();
+});
+
+// Lightweight per-IP rate limit (25 requests / minute) for AI summary endpoint
+const rateWindow = new Map();
+function summaryRateLimit(req, res, next) {
+  const ip = req.ip || "local";
+  const now = Date.now();
+  const recent = (rateWindow.get(ip) || []).filter((ts) => now - ts < 60000);
+  if (recent.length >= 25) {
+    return res
+      .status(429)
+      .json({ error: "Too many summary requests. Please wait a minute and retry." });
+  }
+  recent.push(now);
+  rateWindow.set(ip, recent);
+  return next();
+}
+
+app.get("/api/health", (_req, res) => {
+  const provider = process.env.GEMINI_API_KEY?.trim()
+    ? "gemini"
+    : process.env.OPENAI_API_KEY?.trim()
+      ? "openai"
+      : "local";
+  res.json({ ok: true, provider });
+});
+
+app.post("/api/boards/summary", summaryRateLimit, async (req, res) => {
+  try {
+    if (!req.body || !Array.isArray(req.body.lists)) {
+      return res
+        .status(400)
+        .json({ error: "Expected board payload with boardTitle and lists array." });
+    }
+    const result = await generateBoardSummary(req.body);
+    return res.json(result);
+  } catch (error) {
+    console.error("Board summary failed:", error);
+    return res.status(502).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to generate board summary.",
+    });
+  }
+});
+
+app.use((err, _req, res, _next) => {
+  console.error("Unhandled server error:", err);
+  res.status(500).json({ error: "Internal server error" });
+});
+
+app.listen(PORT, () => {
+  const activeProvider = process.env.GEMINI_API_KEY?.trim()
+    ? `gemini (${process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash"})`
+    : process.env.OPENAI_API_KEY?.trim()
+      ? `openai (${process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini"})`
+      : `local fallback (no API key found in ${envPath})`;
+  console.log(`Server listening on http://localhost:${PORT} — AI provider: ${activeProvider}`);
+});
