@@ -1,7 +1,3 @@
-import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
-
-const ENV_PATH = fileURLToPath(new URL("../../.env", import.meta.url));
 const MAX_LISTS = 40;
 const MAX_CARDS = 250;
 
@@ -99,12 +95,12 @@ function buildPrompt(digest) {
   return [
     "Analyze this project board snapshot and produce a concise, practical summary for the project owner.",
     "Return ONLY valid JSON with this exact shape:",
-    '{',
+    "{",
     '  "overview": "2-3 sentence summary of overall progress and workload",',
     '  "highlights": ["2-4 concise bullets about completed work or cards progressing well"],',
     '  "attention": ["2-4 concise bullets about overdue, due-soon, blocked, or high-priority cards"],',
     '  "nextSteps": ["2-4 concrete recommended next actions referencing specific card titles"]',
-    '}',
+    "}",
     "",
     "Rules:",
     "- Be direct and factual. Reference actual list and card names from the data.",
@@ -170,41 +166,6 @@ async function callGemini({ digest, apiKey, model }) {
     .filter((p) => !p.thought && typeof p.text === "string")
     .map((p) => p.text)
     .join("");
-  return parseAiJson(text);
-}
-
-async function callOpenAI({ digest, apiKey, model, baseUrl }) {
-  const endpoint = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    signal: AbortSignal.timeout(20000),
-    body: JSON.stringify({
-      model,
-      temperature: 0.25,
-      max_tokens: 700,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content:
-            "You summarize Kanban project boards concisely and return strict JSON only.",
-        },
-        { role: "user", content: buildPrompt(digest) },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(`OpenAI API error (${res.status}): ${errBody.slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content;
   return parseAiJson(text);
 }
 
@@ -315,14 +276,7 @@ function buildLocalFallbackSummary(digest) {
 
 export async function generateBoardSummary(rawPayload) {
   const digest = sanitizeBoardPayload(rawPayload);
-
-  // If server was started before Server/.env was edited, pick up newly saved keys without requiring restart
-  if (!process.env.GEMINI_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim()) {
-    dotenv.config({ path: ENV_PATH, override: true });
-  }
-
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
 
   if (geminiKey) {
     const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
@@ -337,25 +291,11 @@ export async function generateBoardSummary(rawPayload) {
     };
   }
 
-  if (openaiKey) {
-    const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
-    const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
-    const summary = await callOpenAI({ digest, apiKey: openaiKey, model, baseUrl });
-    return {
-      provider: "openai",
-      model,
-      notice: "",
-      generatedAt: new Date().toISOString(),
-      metrics: digest.metrics,
-      summary,
-    };
-  }
-
   return {
     provider: "local",
     model: "deterministic",
     notice:
-      "No GEMINI_API_KEY or OPENAI_API_KEY set in Server/.env — showing local server analysis.",
+      "No GEMINI_API_KEY set in environment — showing local server analysis.",
     generatedAt: new Date().toISOString(),
     metrics: digest.metrics,
     summary: buildLocalFallbackSummary(digest),
