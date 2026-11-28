@@ -8,30 +8,36 @@ dotenv.config({ path: envPath });
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
-const CLIENT_ORIGINS = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
+const CLIENT_ORIGINS = new Set((process.env.CLIENT_ORIGIN ||
+  "http://localhost:5173,https://trello-style-amber.vercel.app")
   .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean));
 
-app.use(express.json({ limit: "256kb" }));
-
-// Allow Vite frontend in dev or configured origin
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (
+  const isAllowedOrigin =
     origin &&
-    (CLIENT_ORIGINS.includes(origin) ||
-      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
-  ) {
+    (CLIENT_ORIGINS.has(origin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin));
+
+  if (origin) res.vary("Origin");
+  if (isAllowedOrigin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "600");
   }
   if (req.method === "OPTIONS") {
+    if (origin && !isAllowedOrigin) {
+      return res.status(403).json({ error: "Origin is not allowed." });
+    }
     return res.sendStatus(204);
   }
   return next();
 });
+
+app.use(express.json({ limit: "256kb" }));
 
 // Lightweight per-IP rate limit (25 requests / minute) for AI summary endpoint
 const rateWindow = new Map();
